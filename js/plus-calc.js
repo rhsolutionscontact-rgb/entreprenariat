@@ -120,6 +120,7 @@
     return { f: f, act: act, caT: caT, B: B, isB: isB, microCot: microCot, nets: nets, plusieurs: plusieurs, microImpossible: microImpossible, scores: scores, crit: crit };
   }
 
+
   /* ---------- F. Rétroplanning ---------- */
   const TACHES = [
     { id: 'dossier', t: 'Finaliser le dossier et le prévisionnel', w: 26 },
@@ -417,5 +418,143 @@
       '<div class="calc-box oral-launch"><h4>Mon dossier banquier</h4><p>Toutes vos réponses mises en forme pour une banque ou un réseau de prêt d’honneur : le porteur, le projet, le marché, la stratégie, le prévisionnel sur 3 ans, la demande et les garanties.</p><button type="button" class="btn" id="btn-banquier">Ouvrir mon dossier banquier</button></div>';
   };
 
-  root.PLUS = { render: R, REP: REP, droits: droits, sigData: sigData, valoData: valoData, statutsData: statutsData, retroData: retroData, objectifsData: objectifsData, TACHES: TACHES };
+  /* ---------- Rubrique 8 : quel statut pour mon dossier ? ---------- */
+  const FICHES = [
+    { id: 'micro', nom: 'Micro-entreprise', nb: 1,
+      quoi: 'Une entreprise individuelle avec un régime simplifié : vous payez vos cotisations en pourcentage du chiffre d’affaires encaissé.',
+      plus: ['Création gratuite en ligne, comptabilité très légère', 'Cotisations proportionnelles au CA : rien à payer si vous n’encaissez rien', 'Patrimoine personnel séparé du patrimoine professionnel'],
+      moins: ['Aucune charge déductible : loyer, achats et emprunt ne réduisent pas vos cotisations', 'CA plafonné (203 100 € en vente, 83 600 € en services)', 'Image plus fragile auprès des banques et des fournisseurs'],
+      pour: 'Tester une activité avec peu de charges et peu d’investissement.' },
+    { id: 'ei', nom: 'Entreprise individuelle au réel', nb: 1,
+      quoi: 'Vous exercez en votre nom, mais vos cotisations et votre impôt portent sur le bénéfice réel (CA moins toutes les charges).',
+      plus: ['Toutes les charges sont déduites', 'Pas de plafond de chiffre d’affaires', 'Pas de capital ni de statuts à rédiger'],
+      moins: ['Comptabilité complète (expert-comptable conseillé)', 'Cotisations d’indépendant sur tout le bénéfice', 'Impossible d’accueillir un associé'],
+      pour: 'Un projet seul, avec des charges importantes, sans besoin d’associé.' },
+    { id: 'eurl', nom: 'EURL', nb: 1,
+      quoi: 'Une société (SARL) à un seul associé. Le gérant associé unique est travailleur indépendant ; impôt sur le revenu par défaut ou sur les sociétés en option.',
+      plus: ['Responsabilité limitée aux apports', 'Cotisations d’indépendant, moins chères que celles d’un salarié', 'Rassure la banque ; peut devenir une SARL si un associé arrive'],
+      moins: ['Statuts, annonce légale, comptabilité de société', 'Protection sociale plus faible que celle d’un salarié', 'Cadre fixé par la loi, peu de souplesse'],
+      pour: 'Un créateur seul qui emprunte et veut payer moins de cotisations.' },
+    { id: 'sarl', nom: 'SARL', nb: 2,
+      quoi: 'Une société de 2 à 100 associés. Le gérant majoritaire est indépendant ; un gérant minoritaire ou égalitaire est assimilé salarié.',
+      plus: ['Cadre légal rassurant, adapté aux projets familiaux', 'Responsabilité limitée aux apports', 'L’entrée d’un nouvel associé doit être acceptée (agrément)'],
+      moins: ['Statuts, annonce légale, comptabilité de société', 'Peu de souplesse pour faire entrer des investisseurs', 'Décisions importantes votées en assemblée'],
+      pour: 'Un projet à plusieurs, souvent familial, qui veut un cadre stable.' },
+    { id: 'sasu', nom: 'SASU', nb: 1,
+      quoi: 'Une société par actions à un seul associé. Le président est assimilé salarié (régime général, sans assurance chômage).',
+      plus: ['Meilleure protection sociale (maladie, retraite)', 'Statuts libres ; facile de faire entrer des associés plus tard', 'Possibilité de se payer en dividendes, sans cotisations'],
+      moins: ['Cotisations élevées sur la rémunération (environ 80 % du net)', 'Statuts à rédiger avec soin, frais de création', 'Pas d’assurance chômage pour le président'],
+      pour: 'Un créateur seul qui veut une bonne protection sociale ou prévoit d’ouvrir son capital.' },
+    { id: 'sas', nom: 'SAS', nb: 2,
+      quoi: 'Une société par actions à plusieurs associés, très souple. Le président est assimilé salarié.',
+      plus: ['Statuts sur mesure (pouvoirs, entrée et sortie des associés)', 'Idéale pour accueillir des investisseurs', 'Bonne protection sociale du président'],
+      moins: ['Statuts plus longs et plus coûteux à rédiger', 'Cotisations élevées sur la rémunération du président', 'Tout doit être prévu dans les statuts'],
+      pour: 'Un projet à plusieurs, avec des investisseurs ou une forte ambition de croissance.' }
+  ];
+  const VAL = { vert: 2, orange: 1, rouge: 0, gris: 0 };
+
+  function conseilData(x) {
+    const d = x.data, p4 = d.p4 || {}, r1 = d.r1 || {}, r7 = d.r7 || {};
+    const f = x.fin();
+    const caT = f.caTotal || 0;
+    const B = caT > 0 ? f.resultat + f.remu : 0;
+    const actConnue = !blank(p4.activite);
+    const act = p4.activite || 'services';
+    const plaf = REP.microPlafond[act], franch = REP.franchiseTva[act];
+    const seul = p4.seul === 'Seul(e)' ? true : (p4.seul === 'À plusieurs' ? false : null);
+    const emprunt = (f.ressources && f.ressources.emprunt) || 0;
+    const reprise = r1.type_projet === 'Reprise' || ((f.besoins && f.besoins.fonds) || 0) > 0;
+    const salaires = ((f.fixesSaisis && f.fixesSaisis.salaires) || 0) + x.num(r7.cout_salarie_annuel);
+    const salKnown = !blank(r7.cout_salarie_annuel) || ((f.fixesSaisis && f.fixesSaisis.salaires) || 0) > 0;
+    const crit = p4.criteres || {};
+    const imp = function (k) { return (crit[k] || {}).importance || ''; };
+    const sd = caT > 0 ? statutsData(x) : null;
+    const netOf = { micro: sd && sd.nets.micro, ei: sd && sd.nets.ei, eurl: sd && sd.nets.eurl, sarl: sd && sd.nets.eurl, sasu: sd && sd.nets.sasu, sas: sd && sd.nets.sasu };
+
+    return FICHES.map(function (st) {
+      const L = [];
+      const add = function (c, t) { L.push({ c: c, t: t }); };
+      const societe = ['eurl', 'sarl', 'sasu', 'sas'].indexOf(st.id) >= 0;
+      const assimile = st.id === 'sasu' || st.id === 'sas';
+      let impossible = '';
+      // 1. Seul ou à plusieurs
+      if (seul === null) add('gris', 'Seul ou à plusieurs ? À préciser dans le module D « Choisir mon statut ».');
+      else if (seul && st.nb === 2) { add('rouge', 'Vous créez seul(e) : ce statut demande au moins deux associés.'); impossible = 'il faut au moins deux associés'; }
+      else if (!seul && st.nb === 1) { add('rouge', 'Vous créez à plusieurs : ce statut n’accepte qu’une seule personne.'); impossible = 'une seule personne possible'; }
+      else add('vert', seul ? 'Adapté à un créateur seul.' : 'Adapté à un projet à plusieurs associés.');
+      // 2. Chiffre d'affaires et plafond micro
+      if (caT <= 0) add('gris', 'Chiffre d’affaires pas encore calculé : complétez la rubrique 6.');
+      else if (st.id === 'micro') {
+        if (caT > plaf) { add('rouge', 'Votre CA de ' + eurRaw(caT) + ' dépasse le plafond de la micro (' + eurRaw(plaf) + ').'); impossible = impossible || 'chiffre d’affaires au-dessus du plafond'; }
+        else if (caT > plaf * 0.8) add('orange', 'Votre CA de ' + eurRaw(caT) + ' est proche du plafond de la micro (' + eurRaw(plaf) + ') : peu de marge pour grandir.');
+        else add('vert', 'Votre CA de ' + eurRaw(caT) + ' reste sous le plafond de la micro (' + eurRaw(plaf) + ').');
+        if (!actConnue) add('gris', 'Type d’activité non précisé (module D) : plafond des services retenu par prudence.');
+        if (caT > franch && caT <= plaf) add('orange', 'Au-dessus de ' + eurRaw(franch) + ' de CA, vous facturez la TVA, même en micro.');
+      } else add('vert', 'Pas de plafond de chiffre d’affaires : votre CA de ' + eurRaw(caT) + ' ne pose aucun problème.');
+      // 3. Poids des charges
+      if (caT > 0) {
+        const part = 1 - B / caT;
+        const txt = 'Vos charges (achats, loyer, emprunt…) représentent ' + Math.round(part * 100) + ' % de votre CA';
+        if (st.id === 'micro') add(part > 0.5 ? 'rouge' : (part > 0.34 ? 'orange' : 'vert'), txt + (part > 0.34 ? ' : la micro ne permet pas de les déduire, vous paieriez des cotisations sur de l’argent que vous ne gagnez pas.' : ' : charges faibles, la micro reste intéressante.'));
+        else add(part > 0.34 ? 'vert' : 'orange', txt + (part > 0.34 ? ' : ce statut les déduit toutes.' : ' : la déduction des charges compte peu pour vous.'));
+      }
+      // 4. Emprunt et reprise
+      if (emprunt > 0 || reprise) {
+        const quoi = reprise ? 'Vous reprenez une affaire' + (emprunt > 0 ? ' et empruntez ' + eurRaw(emprunt) : '') : 'Vous empruntez ' + eurRaw(emprunt);
+        if (societe) add('vert', quoi + ' : une société rassure la banque et protège votre patrimoine.');
+        else if (st.id === 'micro') add('rouge', quoi + ' : la micro rassure peu la banque, et ses intérêts d’emprunt ne sont pas déductibles.');
+        else add('orange', quoi + ' : possible en entreprise individuelle, mais la banque demandera souvent une caution personnelle.');
+      } else if (f.totBesoins > 0) add(societe ? 'orange' : 'vert', 'Pas d’emprunt bancaire : ' + (societe ? 'la crédibilité d’une société vous sert moins.' : 'une structure simple suffit.'));
+      // 5. Salariés
+      if (salaires > 0) add(societe ? 'vert' : 'orange', 'Vous prévoyez des salariés (' + eurRaw(salaires) + ' par an) : ' + (societe ? 'ce statut est adapté à un employeur.' : st.id === 'micro' ? 'possible, mais leur coût n’est pas déductible en micro.' : 'possible, la gestion sera plus lourde.'));
+      else if (!salKnown) add('gris', 'Salariés prévus ? Indiquez-le dans la rubrique 7 (0 si aucun).');
+      // 6. Revenu restant
+      if (sd && !impossible) {
+        const vals = FICHES.filter(function (o) { return seul === null || (seul ? o.nb === 1 : o.nb === 2); }).filter(function (o) { return !(o.id === 'micro' && caT > plaf); }).map(function (o) { return netOf[o.id]; });
+        const mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals);
+        const n = netOf[st.id];
+        add(n >= mx - 1 ? 'vert' : (n <= mn + 1 ? 'rouge' : 'orange'), 'Revenu net estimé pour vous : environ ' + eurRaw(n) + ' par an, avant impôt sur le revenu.');
+      }
+      // 7. Priorités cochées dans le module D
+      if (imp('social') === 'Essentiel') add(assimile ? 'vert' : 'orange', 'Priorité « protection sociale » : ' + (assimile ? 'le président est assimilé salarié.' : 'protection d’indépendant, plus faible.'));
+      if (imp('simplicite') === 'Essentiel') add(st.id === 'micro' ? 'vert' : (societe ? 'orange' : 'vert'), 'Priorité « simplicité » : ' + (st.id === 'micro' ? 'c’est le statut le plus simple.' : societe ? 'une société demande plus de formalités.' : 'formalités légères, mais comptabilité complète.'));
+      if (imp('associes') === 'Essentiel' || imp('associes') === 'Important') add(assimile ? 'vert' : (societe ? 'orange' : 'rouge'), 'Priorité « accueillir des associés » : ' + (assimile ? 'la SAS est la plus souple.' : societe ? 'possible, mais encadré.' : 'impossible en entreprise individuelle.'));
+      if (imp('image') === 'Essentiel') add(societe ? 'vert' : 'orange', 'Priorité « crédibilité » : ' + (societe ? 'une société rassure banques et fournisseurs.' : 'une entreprise individuelle rassure moins.'));
+
+      const conn = L.filter(function (l) { return l.c !== 'gris'; });
+      const score = conn.length ? conn.reduce(function (t, l) { return t + VAL[l.c]; }, 0) / (conn.length * 2) : 0;
+      return { st: st, L: L, impossible: impossible, score: score, net: netOf[st.id] || 0, nb: { vert: L.filter(function (l) { return l.c === 'vert'; }).length, orange: L.filter(function (l) { return l.c === 'orange'; }).length, rouge: L.filter(function (l) { return l.c === 'rouge'; }).length, gris: L.filter(function (l) { return l.c === 'gris'; }).length } };
+    });
+  }
+
+  R.conseilStatut = function (x) {
+    const res = conseilData(x);
+    const choix = (x.data.r8 || {}).statut || '';
+    const connus = res.reduce(function (t, r) { return t + r.L.filter(function (l) { return l.c !== 'gris'; }).length; }, 0);
+    const possibles = res.filter(function (r) { return !r.impossible; });
+    const best = connus >= 12 ? possibles.slice().sort(function (a, b) { return (b.score - a.score) || (b.net - a.net); })[0] : null;
+    let h = '<div class="conseil-statut"><h4>Quel statut pour mon dossier ?</h4>';
+    if (best) {
+      h += '<p class="conseil-best">Le plus cohérent avec votre dossier : <strong>' + x.esc(best.st.nom) + '</strong> <span class="muted small">(' + best.nb.vert + ' point' + (best.nb.vert > 1 ? 's' : '') + ' au vert)</span></p>';
+      if (choix && choix !== best.st.nom) {
+        const cr = res.find(function (r) { return r.st.nom === choix; });
+        h += '<p class="conseil-diff">Vous avez choisi <strong>' + x.esc(choix) + '</strong>' + (cr && cr.impossible ? ' : ce statut n’est pas possible pour votre projet (' + x.esc(cr.impossible) + ').' : '. C’est votre droit : justifiez-le bien ci-dessous, le jury vous demandera pourquoi.') + '</p>';
+      } else if (choix) h += '<p class="conseil-ok">Votre choix correspond : expliquez-le avec les points au vert ci-dessous.</p>';
+    } else h += '<p class="muted">Le conseil s’affinera à mesure que vous remplissez votre dossier : rubrique 6 (chiffre d’affaires), rubrique 7 (salariés), rubrique 8 (financement) et module D (seul ou à plusieurs, priorités).</p>';
+    h += '<p class="muted small">Calcul fait à partir de vos réponses, avec des règles fixes. Ce n’est pas une décision : le choix et la justification vous reviennent.</p>';
+    const ordre = res.slice().sort(function (a, b) { return (a.st.nom === choix ? -1 : 0) - (b.st.nom === choix ? -1 : 0) || ((best && b === best) - (best && a === best)) || (!!a.impossible - !!b.impossible) || (b.score - a.score); });
+    h += ordre.map(function (r) {
+      const tags = (r.st.nom === choix ? '<span class="tag">Votre choix</span>' : '') + (best && r === best ? '<span class="tag ok">Le plus cohérent</span>' : '') + (r.impossible ? '<span class="tag warn">Impossible</span>' : '');
+      const compte = '<span class="feux-compte">' + ['vert', 'orange', 'rouge', 'gris'].map(function (c) { return r.nb[c] ? '<span class="feu ' + c + '"></span>' + r.nb[c] : ''; }).join(' ') + '</span>';
+      const open = r.st.nom === choix || (!choix && best && r === best);
+      return '<details class="statut-fiche' + (r.impossible ? ' off' : '') + '"' + (open ? ' open' : '') + '><summary><span class="sf-nom">' + x.esc(r.st.nom) + '</span>' + tags + compte + '</summary>' +
+        '<div class="sf-body"><p>' + x.esc(r.st.quoi) + '</p><div class="sf-cols"><div><strong>Avantages</strong><ul>' + r.st.plus.map(function (t) { return '<li>' + x.esc(t) + '</li>'; }).join('') + '</ul></div><div><strong>Limites</strong><ul>' + r.st.moins.map(function (t) { return '<li>' + x.esc(t) + '</li>'; }).join('') + '</ul></div></div>' +
+        '<p class="small"><strong>Pour qui :</strong> ' + x.esc(r.st.pour) + '</p>' +
+        '<p class="sf-titre">Ce que dit votre dossier</p><ul class="feux">' + r.L.map(function (l) { return '<li><span class="feu ' + l.c + '"></span>' + x.esc(l.t) + '</li>'; }).join('') + '</ul></div></details>';
+    }).join('');
+    h += '<p class="muted small">Sources : <a href="https://bpifrance-creation.fr/encyclopedie/structures-juridiques/entreprendre-seul/comparatif-structures-unipersonnelles" target="_blank" rel="noopener">Bpifrance Création</a>, <a href="https://mon-entreprise.urssaf.fr/simulateurs/comparaison-statuts" target="_blank" rel="noopener">comparateur de statuts de l’URSSAF</a>. Revenus : ordres de grandeur.</p></div>';
+    return h;
+  };
+
+  root.PLUS = { render: R, REP: REP, droits: droits, sigData: sigData, valoData: valoData, statutsData: statutsData, conseilData: conseilData, retroData: retroData, objectifsData: objectifsData, TACHES: TACHES };
 })(typeof window !== 'undefined' ? window : globalThis);

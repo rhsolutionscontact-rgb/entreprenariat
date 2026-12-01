@@ -333,6 +333,7 @@ window.RUBRIQUES = [
       { type: 'heading', label: 'Mon statut juridique' },
       { type: 'select', id: 'statut', label: 'Le statut retenu', req: true, options: ['', 'Micro-entreprise', 'Entreprise individuelle au réel', 'EURL', 'SARL', 'SASU', 'SAS'],
         help: 'À choisir d’abord : il change le calcul des cotisations et de l’impôt. Pour comparer les statuts avec vos chiffres : simulateurs officiels sur mon-entreprise.urssaf.fr et comparatif sur bpifrance-creation.fr. Ici, l’EURL et la SARL sont calculées à l’impôt sur les sociétés.' },
+      { type: 'calc', fn: 'conseilStatut' },
       { type: 'finance', req: ['b_invest', 'b_treso', 'r_apport', 'taux_var', 'src_var', 'c_loyer', 'src_loyer', 'c_energie', 'c_assurance', 'c_compta', 'c_comm', 'remu_net', 'taux_cotis', 'bfr_stock_j', 'bfr_clients_j', 'bfr_fourn_j', 'croissance_a2', 'croissance_a3', 'mois_debut'] },
       { type: 'select', id: 'regime_fiscal', label: 'Imposition de l’EURL', showIf: { field: 'statut', equals: 'EURL' }, options: [['IS', 'Impôt sur les sociétés (option)'], ['IR', 'Impôt sur le revenu (régime par défaut de l’EURL)']],
         help: 'À l’IR, le bénéfice est imposé chez vous avec vos autres revenus ; à l’IS, l’entreprise paie l’impôt et votre rémunération est une charge.' },
