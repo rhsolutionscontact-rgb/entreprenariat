@@ -687,3 +687,28 @@ ol.retro { list-style: none; padding: 0; margin: 8px 0 0; }
 .eval-txt { margin: 4px 0 12px; padding: 10px 12px; background: #fff; border: 1px solid var(--trait); border-radius: 8px; white-space: normal; }
 .note20.ro { display: inline-block; min-width: 3em; font-weight: 700; font-size: 1.2rem; }
 @media print { .eval-txt { border: 0; padding: 0; } .grille-niv td.niv-on { background: #ddd; color: #000; } }
+
+/* ---------- Rubrique 8 : conseil de statut ---------- */
+.feu.gris { background: #fff; border: 2px solid #A8B0BC; width: 10px; height: 10px; box-sizing: border-box; }
+.conseil-statut { margin-top: 4px; }
+.conseil-statut h4 { margin: 0 0 6px; }
+.conseil-best { font-size: 1.02rem; margin: 6px 0; padding: 10px 12px; background: var(--vert-clair); border-radius: 8px; }
+.conseil-diff { margin: 6px 0; padding: 8px 12px; background: var(--ambre-clair); border-radius: 8px; }
+.conseil-ok { margin: 6px 0; color: var(--vert); font-weight: 600; }
+.statut-fiche { border: 1px solid var(--trait); border-radius: 10px; margin: 8px 0; background: #fff; }
+.statut-fiche > summary { cursor: pointer; padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; }
+.statut-fiche > summary::-webkit-details-marker { display: none; }
+.statut-fiche > summary::before { content: '▸'; color: var(--brun-2); margin-right: 2px; }
+.statut-fiche[open] > summary::before { content: '▾'; }
+.statut-fiche.off > summary .sf-nom { color: #8A93A0; text-decoration: line-through; }
+.sf-nom { font-weight: 700; margin-right: 4px; }
+.feux-compte { margin-left: auto; font-size: .85rem; white-space: nowrap; }
+.feux-compte .feu { margin: 0 3px 0 8px; }
+.sf-body { padding: 0 14px 12px; border-top: 1px solid var(--trait); }
+.sf-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sf-cols ul { margin: 4px 0 0; padding-left: 18px; font-size: .92rem; }
+.sf-titre { font-weight: 700; margin: 12px 0 4px; }
+ul.feux { list-style: none; padding: 0; margin: 0; }
+ul.feux li { padding: 4px 0; font-size: .93rem; display: flex; align-items: baseline; }
+ul.feux li .feu { flex: 0 0 auto; position: relative; top: 1px; }
+@media (max-width: 640px) { .sf-cols { grid-template-columns: 1fr; } .feux-compte { margin-left: 0; } }
