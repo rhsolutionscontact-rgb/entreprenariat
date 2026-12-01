@@ -1130,7 +1130,8 @@
   function renderNav() {
     const nav = $('#sidebar');
     if (!nav) return;
-    nav.innerHTML = '<ol>' + R.map(function (r) {
+    nav.innerHTML = (S.evaluation ? '<button type="button" class="nav-item nav-eval' + (S.view === 'evaluation' ? ' active' : '') + '" id="nav-eval"><span class="nav-num">★</span><span class="nav-txt"><span class="nav-title">Mon évaluation' + (evalNouvelle() ? ' <span class="tag new">Nouveau</span>' : '') + '</span><span class="nav-sub">Grille remplie par votre professeur</span></span></button>' : '') +
+      '<ol>' + R.map(function (r) {
       const p = S.progress[r.id] || 0;
       const locked = !isUnlocked(r.id);
       const comp = r.comp.length ? r.comp.join(' + ') : (r.compLabel || '');
@@ -1452,6 +1453,7 @@
     if (t.id === 'btn-prof-retour') { await saveNow(); Store.setApercu(false); location.hash = ''; boot(); return; }
     if (t.id === 'btn-export') { await saveNow(); exporterCopie(); return; }
     if (t.id === 'btn-import') { const f = $('#import-file'); if (f) { f.value = ''; f.click(); } return; }
+    if (t.id === 'nav-eval' || t.id === 'btn-eval') { await saveNow(); renderEvaluation(); return; }
     if (t.id === 'btn-apercu' || t.id === 'btn-apercu2') { await saveNow(); renderApercu(S.data, Store.profile); return; }
     if (t.id === 'btn-oral' || t.id === 'btn-oral-top') { await saveNow(); renderOral('supports'); return; }
     if (t.id === 'btn-banquier' || t.id === 'btn-banquier2') { await saveNow(); renderBanquier(S.data, Store.profile); return; }
@@ -1774,17 +1776,43 @@
   let PROF = { list: [], classe: '', q: '' };
 
   /* ---------- Grille d'évaluation officielle (annexe 19) ---------- */
-  function renderGrille(etu, data, onBack) {
+  const fmtDT = function (d) { return d ? new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''; };
+  const grilleVide = function (g) { return !g || !Object.keys(g).some(function (k) { return k !== 'montrer_note' && String(g[k] || '').trim(); }); };
+
+  async function renderGrille(etu, data, onBack) {
     const key = 'efp_grille_' + (etu.id || 'demo');
     let g = {};
     try { g = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { g = {}; }
-    const save = function () { try { localStorage.setItem(key, JSON.stringify(g)); } catch (e) { /* stockage indisponible */ } };
+    const enLigne = Store.mode === 'cloud' && Store.isProf() && !!etu.id;
+    let ev = null, actif = enLigne, erreur = '';
+    if (enLigne) {
+      try {
+        ev = await Store.loadEvaluation(etu.id);
+        if (ev && !grilleVide(ev.brouillon)) g = ev.brouillon;
+        else if (!grilleVide(g)) Store.saveEvaluation(etu.id, g).catch(function () {});
+      } catch (e) { actif = false; erreur = e.message; }
+    }
+    if (g.montrer_note === undefined) g.montrer_note = true;
+    let tSave = null;
+    const save = function () {
+      try { localStorage.setItem(key, JSON.stringify(g)); } catch (e) { /* stockage indisponible */ }
+      if (!actif) return;
+      setEtat('Enregistrement…');
+      clearTimeout(tSave);
+      tSave = setTimeout(async function () {
+        try { await Store.saveEvaluation(etu.id, g); setEtat(''); } catch (e) { setEtat('Non enregistré en ligne : ' + e.message); }
+      }, 700);
+    };
     const auto = ((data.r9 || {}).autoeval) || {};
     const lv = [['ne', 'Non évaluable']].concat(window.GRILLE_NIVEAUX.map(function (n) { return [n.id, n.label]; }));
     S.view = 'grille';
     const main = $('#main');
-    main.innerHTML = '<div class="apercu-bar no-print"><button type="button" class="btn ghost" id="gr-back">← Retour</button><button type="button" class="btn" onclick="window.print()">Imprimer la grille</button></div>' +
-      '<p class="callout no-print">Grille de l’annexe 19 de la circulaire nationale BTS MCO. Vos saisies restent dans ce navigateur (rien n’est envoyé à l’étudiant). La colonne grisée rappelle l’auto-évaluation de l’étudiant.</p>' +
+    const envoiBox = actif
+      ? '<section class="card envoi-box no-print" id="envoi-box"></section>'
+      : '<p class="callout no-print">' + (erreur ? esc(erreur) : 'Vos saisies restent dans ce navigateur.') + '</p>';
+    main.innerHTML = '<div class="apercu-bar no-print"><button type="button" class="btn ghost" id="gr-back">← Retour</button><button type="button" class="btn ghost" onclick="window.print()">Imprimer la grille</button></div>' +
+      envoiBox +
+      '<p class="callout no-print">Grille de l’annexe 19 de la circulaire nationale BTS MCO. ' + (actif ? 'Votre saisie est enregistrée en ligne au fur et à mesure ; l’élève ne voit rien tant que vous n’avez pas cliqué sur « Envoyer à l’élève ».' : '') + ' La colonne grisée rappelle l’auto-évaluation de l’étudiant.</p>' +
       '<div class="doc grille-doc"><h1>Épreuve facultative EF3 — Entrepreneuriat · Grille d’évaluation</h1>' +
       '<table class="doc-table"><tr><th>Candidat(e)</th><td>' + esc((etu.nom || '').toUpperCase() + ' ' + (etu.prenom || '')) + '</td><th>Projet</th><td>' + esc((data.r0 || {}).projet_nom || '') + '</td></tr>' +
       '<tr><th>Commission</th><td><input type="text" data-g="commission" value="' + esc(g.commission) + '"></td><th>Date</th><td><input type="text" data-g="date" value="' + esc(g.date) + '"></td></tr></table>' +
@@ -1798,11 +1826,98 @@
       }).join('') + '</tbody></table></div>' +
       '<h3>Commentaires de la commission (justification de la note)</h3><textarea rows="5" data-g="comm">' + esc(g.comm) + '</textarea>' +
       '<p class="note-line"><strong>Note sur 20 :</strong> <input type="text" class="note20" data-g="note" value="' + esc(g.note) + '"></p></div>';
-    $('#gr-back').addEventListener('click', onBack);
+
+    function setEtat(t) { const el = $('#envoi-etat'); if (el) el.textContent = t; }
+    function drawEnvoi() {
+      const box = $('#envoi-box');
+      if (!box) return;
+      const envoyee = ev && ev.envoyee_le;
+      const modifiee = envoyee && JSON.stringify(ev.envoyee || {}) !== JSON.stringify(g);
+      let statut;
+      if (!envoyee) statut = '<p class="envoi-statut"><span class="tag">Pas encore envoyée</span> L’élève ne voit pas cette grille.</p>';
+      else statut = '<p class="envoi-statut"><span class="tag ok">Envoyée le ' + esc(fmtDT(ev.envoyee_le)) + '</span> ' +
+        (ev.vue_le ? 'Consultée par l’élève le ' + esc(fmtDT(ev.vue_le)) + '.' : 'Pas encore consultée par l’élève.') +
+        (modifiee ? ' <strong class="lg-ko">Vous l’avez modifiée depuis : l’élève voit encore l’ancienne version.</strong>' : '') + '</p>';
+      box.innerHTML = '<h2>Envoyer la grille à ' + esc(etu.prenom || 'l’élève') + '</h2>' + statut +
+        '<label class="check"><input type="checkbox" id="g-montrer-note"' + (g.montrer_note !== false ? ' checked' : '') + '><span>Montrer la note sur 20 à l’élève</span></label>' +
+        '<div class="oral-actions"><button type="button" class="btn" id="g-envoyer"' + (envoyee && !modifiee ? ' disabled' : '') + '>' + (envoyee ? 'Envoyer la version modifiée' : 'Envoyer à l’élève') + '</button>' +
+        (envoyee ? '<button type="button" class="btn ghost small danger" id="g-retirer">Retirer l’envoi</button>' : '') +
+        '<span class="muted small" id="envoi-etat"></span></div>' +
+        '<p class="help">L’élève la retrouve dans son espace, rubrique « Mon évaluation ». Vous pouvez la corriger et la renvoyer à tout moment.</p>';
+      $('#g-montrer-note').addEventListener('change', function (e2) { g.montrer_note = e2.target.checked; save(); drawEnvoi(); });
+      $('#g-envoyer').addEventListener('click', async function () {
+        const vide = window.COMPETENCES.filter(function (cp) { return !g[cp.code]; }).length;
+        if (!confirm('Envoyer la grille à ' + (etu.prenom || '') + ' ' + (etu.nom || '') + ' ?' + (vide ? '\n\nAttention : ' + vide + ' compétence(s) sans niveau coché.' : '') + (g.montrer_note !== false && String(g.note || '').trim() ? '\nLa note (' + g.note + '/20) sera visible.' : ''))) return;
+        try {
+          clearTimeout(tSave);
+          const quand = await Store.envoyerEvaluation(etu.id, g);
+          ev = { brouillon: g, envoyee: JSON.parse(JSON.stringify(g)), envoyee_le: quand || new Date().toISOString(), vue_le: null };
+          etu.evaluation = { envoyee: ev.envoyee, envoyee_le: ev.envoyee_le, vue_le: null };
+          toast('Grille envoyée à ' + (etu.prenom || 'l’élève') + '.', 'ok'); drawEnvoi();
+        } catch (e2) { toast(e2.message, 'err'); }
+      });
+      const rt = $('#g-retirer');
+      if (rt) rt.addEventListener('click', async function () {
+        if (!confirm('Retirer la grille de l’espace de l’élève ? Votre saisie est conservée.')) return;
+        try { await Store.retirerEvaluation(etu.id); ev = Object.assign({}, ev, { envoyee: null, envoyee_le: null, vue_le: null }); etu.evaluation = null; toast('Envoi retiré.', 'ok'); drawEnvoi(); }
+        catch (e2) { toast(e2.message, 'err'); }
+      });
+    }
+    drawEnvoi();
+
+    $('#gr-back').addEventListener('click', function () { clearTimeout(tSave); if (actif) Store.saveEvaluation(etu.id, g).catch(function () {}); onBack(); });
     const box = $('.grille-doc');
-    box.addEventListener('input', function (ev) { const k = ev.target.getAttribute('data-g'); if (k) { g[k] = ev.target.value; save(); } });
-    box.addEventListener('change', function (ev) { const k = ev.target.getAttribute('data-gn'); if (k) { g[k] = ev.target.value; save(); } });
+    let tDraw = null;
+    const changed = function () { save(); clearTimeout(tDraw); tDraw = setTimeout(drawEnvoi, 400); };
+    box.addEventListener('input', function (ev2) { const k = ev2.target.getAttribute('data-g'); if (k) { g[k] = ev2.target.value; changed(); } });
+    box.addEventListener('change', function (ev2) { const k = ev2.target.getAttribute('data-gn'); if (k) { g[k] = ev2.target.value; changed(); } });
     window.scrollTo(0, 0);
+  }
+
+  /* ---------- Côté élève : la grille reçue ---------- */
+  function renderEvaluation() {
+    const ev = S.evaluation;
+    S.view = 'evaluation';
+    const main = $('#main');
+    if (!ev || !ev.grille) { main.innerHTML = '<article class="rubrique"><p class="muted">Votre professeur ne vous a pas encore envoyé de grille.</p></article>'; return; }
+    const g = ev.grille || {};
+    const auto = ((S.data.r9 || {}).autoeval) || {};
+    const lv = [['ne', 'Non évaluable']].concat(window.GRILLE_NIVEAUX.map(function (n) { return [n.id, n.label]; }));
+    const p = Store.profile || {};
+    const txt = function (v) { return v && String(v).trim() ? '<p class="eval-txt">' + esc(v).replace(/\n/g, '<br>') + '</p>' : '<p class="muted small">—</p>'; };
+    main.innerHTML = '<div class="apercu-bar no-print"><button type="button" class="btn ghost" id="ev-back">← Retour à mon dossier</button><button type="button" class="btn" onclick="window.print()">Imprimer ou enregistrer en PDF</button></div>' +
+      '<p class="callout no-print">Grille remplie par votre professeur, envoyée le ' + esc(fmtDT(ev.envoyee_le)) + '. La colonne grisée rappelle votre auto-évaluation : comparez, c’est là que vous progressez.</p>' +
+      '<div class="doc grille-doc eval-eleve"><h1>Épreuve facultative EF3 — Entrepreneuriat · Ma grille d’évaluation</h1>' +
+      '<table class="doc-table"><tr><th>Candidat(e)</th><td>' + esc((p.nom || '').toUpperCase() + ' ' + (p.prenom || '')) + '</td><th>Projet</th><td>' + esc((S.data.r0 || {}).projet_nom || '') + '</td></tr>' +
+      '<tr><th>Commission</th><td>' + esc(g.commission || '') + '</td><th>Date</th><td>' + esc(g.date || '') + '</td></tr></table>' +
+      '<h3>Partie 1 : présentation du modèle économique et du plan d’affaires</h3>' + txt(g.obs1) +
+      '<h3>Partie 2 : entretien</h3>' + txt(g.obs2) +
+      '<div class="table-wrap"><table class="doc-table grille-niv"><thead><tr><th>Compétence</th>' + lv.map(function (l) { return '<th>' + esc(l[1]) + '</th>'; }).join('') + '<th>Critère</th><th class="auto">Mon auto-éval.</th></tr></thead><tbody>' +
+      window.COMPETENCES.map(function (cp) {
+        const a = auto[cp.code] || {};
+        const al = (window.GRILLE_NIVEAUX.find(function (n) { return n.id === a.niveau; }) || {}).label || '—';
+        return '<tr><th>' + cp.code + ' · ' + esc(cp.titre) + '</th>' + lv.map(function (l) { const on = g[cp.code] === l[0]; return '<td class="center' + (on ? ' niv-on' : '') + '">' + (on ? '✓' : '') + '</td>'; }).join('') + '<td class="small">' + esc(cp.critere) + '</td><td class="auto small">' + esc(al) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<h3>Commentaires de la commission</h3>' + txt(g.comm) +
+      (g.montrer_note !== false && String(g.note || '').trim() ? '<p class="note-line"><strong>Note sur 20 :</strong> <span class="note20 ro">' + esc(g.note) + '</span></p>' : '') + '</div>';
+    $('#ev-back').addEventListener('click', function () { go(S.current || firstIncomplete()); });
+    window.scrollTo(0, 0);
+    if (!S.evalVue) { S.evalVue = true; Store.monEvaluation(true).catch(function () {}); try { localStorage.setItem('efp_eval_vue_' + (p.id || ''), ev.envoyee_le); } catch (e) {} }
+    renderNav();
+  }
+
+  function evalFlag(e) {
+    const v = e.evaluation;
+    if (!v || !v.envoyee_le) return '';
+    const n = v.envoyee && String(v.envoyee.note || '').trim();
+    return '<button type="button" class="eval-flag" data-grille="' + esc(e.id) + '" title="Ouvrir la copie de la grille envoyée">Grille envoyée le ' + esc(new Date(v.envoyee_le).toLocaleDateString('fr-FR')) +
+      (n ? ' · ' + esc(n) + '/20' : '') + (v.vue_le ? ' · vue par l’élève ✓' : ' · pas encore vue') + '</button>';
+  }
+
+  function evalNouvelle() {
+    if (!S.evaluation) return false;
+    let vu = null; try { vu = localStorage.getItem('efp_eval_vue_' + ((Store.profile || {}).id || '')); } catch (e) {}
+    return vu !== S.evaluation.envoyee_le;
   }
 
   async function renderProf() {
@@ -1833,7 +1948,7 @@
         '<td><div class="bar small"><span style="width:' + g + '%"></span></div><span class="small">' + g + ' %</span><div class="squares">' + squares + '</div>' + (g2 ? '<span class="small muted">Aller plus loin : ' + g2 + ' %</span>' : '') + '</td>' +
         '<td class="small">' + (e.dossier && e.dossier.updated_at ? new Date(e.dossier.updated_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—') + '</td>' +
         '<td>' + (dep ? '<span class="small">' + new Date(dep.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) + (e.depots.length > 1 ? ' · ' + e.depots.length + ' versions' : '') + '</span><br><button type="button" class="btn small" data-dl="' + esc(dep.path) + '" data-fn="' + esc(fileName(e, dep)) + '">Télécharger le PDF</button>' : '<span class="muted small">Aucun dépôt</span>') + '</td>' +
-        '<td><button type="button" class="btn ghost small" data-voir="' + esc(e.id) + '">Voir ses réponses</button> <button type="button" class="btn ghost small" data-grille="' + esc(e.id) + '">Grille d’évaluation</button> <button type="button" class="btn ghost small" data-code="' + esc(e.id) + '">Nouveau code</button> <button type="button" class="btn ghost small danger" data-suppr="' + esc(e.id) + '">Supprimer</button></td></tr>';
+        '<td><button type="button" class="btn ghost small" data-voir="' + esc(e.id) + '">Voir ses réponses</button> <button type="button" class="btn ghost small" data-grille="' + esc(e.id) + '">Grille d’évaluation</button>' + evalFlag(e) + ' <button type="button" class="btn ghost small" data-code="' + esc(e.id) + '">Nouveau code</button> <button type="button" class="btn ghost small danger" data-suppr="' + esc(e.id) + '">Supprimer</button></td></tr>';
     }).join('');
     main.innerHTML = '<article class="rubrique"><header class="rub-head"><span class="rub-kicker">Espace professeur</span><h1>Mes élèves</h1><p class="objectif">' + list.length + ' élève(s) · ' + nbDepots + ' dossier(s) déposé(s)</p></header>' +
       '<section class="card"><div class="prof-tools"><select id="prof-classe"><option value="">Toutes les classes</option>' + classes.map(function (c) { return '<option' + (PROF.classe === c.code ? ' selected' : '') + ' value="' + esc(c.code) + '">' + esc(c.code + ' — ' + c.nom) + '</option>'; }).join('') + '</select>' +
@@ -1978,13 +2093,16 @@
   function fileName(e, dep) { return ('EF3_' + (e.classe || '') + '_' + e.nom + '_' + e.prenom).replace(/[^\w\-]+/g, '_') + '.pdf'; }
 
   function exportCsv(list) {
-    const head = ['Nom', 'Prénom', 'Identifiant', 'Classe', 'Avancement global (%)'].concat(R.map(function (r) { return 'R' + r.num + ' ' + r.court + ' (%)'; })).concat(['Aller plus loin (%)', 'Dernière activité', 'Dernier dépôt', 'Nombre de versions']);
+    const head = ['Nom', 'Prénom', 'Identifiant', 'Classe', 'Avancement global (%)'].concat(R.map(function (r) { return 'R' + r.num + ' ' + r.court + ' (%)'; })).concat(['Aller plus loin (%)', 'Dernière activité', 'Dernier dépôt', 'Nombre de versions', 'Grille envoyée le', 'Note envoyée (/20)', 'Grille vue par l’élève']);
     const lines = [head].concat(list.map(function (e) {
       const prog = (e.dossier && e.dossier.progress) || {};
       const g = Math.round(R.reduce(function (s, r) { return s + (prog[r.id] || 0); }, 0) / R.length);
       return [e.nom, e.prenom, e.identifiant, e.classe, g].concat(R.map(function (r) { return prog[r.id] || 0; })).concat([plusPct(prog),
         e.dossier && e.dossier.updated_at ? new Date(e.dossier.updated_at).toLocaleString('fr-FR') : '',
-        e.depots[0] ? new Date(e.depots[0].created_at).toLocaleString('fr-FR') : '', e.depots.length]);
+        e.depots[0] ? new Date(e.depots[0].created_at).toLocaleString('fr-FR') : '', e.depots.length,
+        e.evaluation && e.evaluation.envoyee_le ? new Date(e.evaluation.envoyee_le).toLocaleString('fr-FR') : '',
+        e.evaluation && e.evaluation.envoyee ? (e.evaluation.envoyee.note || '') : '',
+        e.evaluation && e.evaluation.vue_le ? new Date(e.evaluation.vue_le).toLocaleString('fr-FR') : '']);
     }));
     const csv = '﻿' + lines.map(function (l) { return l.map(function (x) { return '"' + String(x === undefined || x === null ? '' : x).replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n');
     const a = document.createElement('a');
@@ -2043,6 +2161,7 @@
     if (Store.isProf() && !Store.apercu) { renderShell(); renderProf(); return; }
     const dos = await Store.loadDossier();
     S.data = dos.data || {};
+    try { S.evaluation = await Store.monEvaluation(false); } catch (e) { S.evaluation = null; }
     computeProgress();
     renderShell();
     let start = null;
@@ -2050,6 +2169,7 @@
     if (!start || !rub(start) || !isUnlocked(start)) start = firstIncomplete();
     go(start);
     setSaveStatus('saved');
+    if (evalNouvelle()) toast('Votre professeur vous a envoyé votre grille d’évaluation : ouvrez « Mon évaluation » dans le menu.', 'ok');
   }
 
   window.addEventListener('beforeunload', function (e) { if (S.dirty) { saveNow(); e.preventDefault(); e.returnValue = ''; } });

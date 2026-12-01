@@ -216,11 +216,44 @@
       if (d.error) throw traduire(d.error);
       const dep = await sb.from('depots').select('eleve_id, path, filename, created_at').order('created_at', { ascending: false });
       if (dep.error) throw traduire(dep.error);
+      // Grilles envoyées : facultatif (la table peut ne pas encore exister)
+      const ev = await sb.from('evaluations').select('eleve_id, envoyee, envoyee_le, vue_le, updated_at');
+      const evals = {}; if (!ev.error) (ev.data || []).forEach(function (x) { evals[x.eleve_id] = x; });
       const dossiers = {}; (d.data || []).forEach(function (x) { dossiers[x.eleve_id] = x; });
       const depots = {}; (dep.data || []).forEach(function (x) { (depots[x.eleve_id] = depots[x.eleve_id] || []).push(x); });
       return (p.data || []).map(function (e) {
-        return Object.assign({}, e, { dossier: dossiers[e.id] || null, depots: depots[e.id] || [] });
+        return Object.assign({}, e, { dossier: dossiers[e.id] || null, depots: depots[e.id] || [], evaluation: evals[e.id] || null });
       });
+    },
+
+    /* ---------- Grille d'évaluation renvoyée à l'élève ---------- */
+    loadEvaluation: async function (eleveId) {
+      const { data, error } = await sb.from('evaluations').select('brouillon, envoyee, envoyee_le, vue_le, updated_at').eq('eleve_id', eleveId).maybeSingle();
+      if (error) throw evalErr(error);
+      return data || null;
+    },
+
+    saveEvaluation: async function (eleveId, grille) {
+      const { error } = await sb.rpc('prof_evaluation_enregistrer', { p_eleve: eleveId, p_grille: grille });
+      if (error) throw evalErr(error);
+    },
+
+    envoyerEvaluation: async function (eleveId, grille) {
+      const { data, error } = await sb.rpc('prof_evaluation_envoyer', { p_eleve: eleveId, p_grille: grille });
+      if (error) throw evalErr(error);
+      return data;
+    },
+
+    retirerEvaluation: async function (eleveId) {
+      const { error } = await sb.rpc('prof_evaluation_retirer', { p_eleve: eleveId });
+      if (error) throw evalErr(error);
+    },
+
+    monEvaluation: async function (vue) {
+      if (!this.isEleve() || this.apercu) return null;
+      const { data, error } = await sb.rpc('eleve_evaluation', { p_token: this.token, p_vue: !!vue });
+      if (error) { if (/SESSION_EXPIREE/.test(error.message || '')) throw this.erreurEleve(error); return null; }
+      return data || null;
     },
 
     creerEleves: async function (classe, liste) {
@@ -251,6 +284,15 @@
       if (error) throw traduire(error);
     }
   };
+
+  function evalErr(err) {
+    const m = (err && err.message) || '';
+    if (/evaluations|prof_evaluation|does not exist|schema cache/i.test(m)) {
+      const e = new Error('L’envoi des grilles n’est pas encore activé sur la base : relancez le fichier supabase/schema.sql dans Supabase (SQL Editor).');
+      e.nonActive = true; return e;
+    }
+    return traduire(err);
+  }
 
   function traduire(err) {
     const m = (err && err.message) || String(err);
