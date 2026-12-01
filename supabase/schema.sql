@@ -329,6 +329,71 @@ drop policy if exists "photo ajoutée par l'élève" on storage.objects;
 create policy "photo ajoutée par l'élève" on storage.objects for insert to anon, authenticated
   with check (bucket_id = 'photos' and public.cle_depot_valide((storage.foldername(name))[1]));
 
+-- 12 ter. La grille d'évaluation renvoyée à l'élève ---------------
+-- « brouillon » : ce que le professeur remplit (enregistré au fil de la saisie).
+-- « envoyee »   : la version que l'élève voit, figée au moment de l'envoi.
+create table if not exists public.evaluations (
+  eleve_id   uuid primary key references public.eleves(id) on delete cascade,
+  brouillon  jsonb not null default '{}'::jsonb,
+  envoyee    jsonb,
+  envoyee_le timestamptz,
+  vue_le     timestamptz,
+  updated_at timestamptz not null default now()
+);
+alter table public.evaluations enable row level security;
+drop policy if exists "évaluations lues par le prof" on public.evaluations;
+create policy "évaluations lues par le prof" on public.evaluations for select to authenticated using (public.is_prof());
+
+create or replace function public.prof_evaluation_enregistrer(p_eleve uuid, p_grille jsonb)
+returns timestamptz language plpgsql security definer set search_path = public as $$
+declare v_now timestamptz := now();
+begin
+  if not public.is_prof() then raise exception 'RESERVE_AU_PROF'; end if;
+  insert into public.evaluations (eleve_id, brouillon, updated_at) values (p_eleve, coalesce(p_grille, '{}'::jsonb), v_now)
+  on conflict (eleve_id) do update set brouillon = excluded.brouillon, updated_at = v_now;
+  return v_now;
+end;
+$$;
+
+create or replace function public.prof_evaluation_envoyer(p_eleve uuid, p_grille jsonb)
+returns timestamptz language plpgsql security definer set search_path = public as $$
+declare v_now timestamptz := now();
+begin
+  if not public.is_prof() then raise exception 'RESERVE_AU_PROF'; end if;
+  insert into public.evaluations (eleve_id, brouillon, envoyee, envoyee_le, vue_le, updated_at)
+  values (p_eleve, coalesce(p_grille, '{}'::jsonb), coalesce(p_grille, '{}'::jsonb), v_now, null, v_now)
+  on conflict (eleve_id) do update set brouillon = excluded.brouillon, envoyee = excluded.envoyee,
+    envoyee_le = v_now, vue_le = null, updated_at = v_now;
+  return v_now;
+end;
+$$;
+
+create or replace function public.prof_evaluation_retirer(p_eleve uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_prof() then raise exception 'RESERVE_AU_PROF'; end if;
+  update public.evaluations set envoyee = null, envoyee_le = null, vue_le = null where eleve_id = p_eleve;
+end;
+$$;
+
+drop function if exists public.eleve_evaluation(uuid);
+create or replace function public.eleve_evaluation(p_token uuid, p_vue boolean default false)
+returns json language plpgsql security definer set search_path = public as $$
+declare e public.eleves; v public.evaluations;
+begin
+  e := public._eleve_du_jeton(p_token);
+  if e.id is null then raise exception 'SESSION_EXPIREE'; end if;
+  select * into v from public.evaluations where eleve_id = e.id;
+  if v.envoyee is null then return null; end if;
+  if p_vue and v.vue_le is null then update public.evaluations set vue_le = now() where eleve_id = e.id; end if;
+  return json_build_object('grille', v.envoyee, 'envoyee_le', v.envoyee_le);
+end;
+$$;
+
+grant execute on function public.eleve_evaluation(uuid, boolean) to anon, authenticated;
+grant execute on function public.prof_evaluation_enregistrer(uuid, jsonb), public.prof_evaluation_envoyer(uuid, jsonb), public.prof_evaluation_retirer(uuid) to authenticated;
+revoke execute on function public.prof_evaluation_enregistrer(uuid, jsonb), public.prof_evaluation_envoyer(uuid, jsonb), public.prof_evaluation_retirer(uuid) from anon;
+
 -- 13. Première classe et code professeur (modifiables ensuite) ---
 insert into public.classes (code, nom) values ('MCO-2027', 'BTS MCO — session 2027')
 on conflict (code) do nothing;
